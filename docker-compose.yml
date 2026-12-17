@@ -36,6 +36,42 @@ services:
     depends_on: [socket-proxy]
     networks: [internal]
 
+  # Measures how much disk each app uses (Storage panel breakdown). Runs as root
+  # because app data is often owned by other users, but with almost no powers:
+  # the host is read-only, all capabilities dropped except reading files, no ports.
+  # It only writes storage_usage.json into Helm's data volume. Optional — remove
+  # this block and Helm simply shows drive totals without the per-app list.
+  sizer:
+    build:
+      context: .
+      args:
+        PUID: ${PUID:-1000}
+    container_name: helm-sizer
+    restart: unless-stopped
+    user: "0:0"
+    command: ["python", "sizer.py"]
+    environment:
+      DOCKER_HOST: tcp://socket-proxy:2375
+      JARVIS_DATA: /data
+      HOST_ROOT: /host/root
+      HELM_PROJECT: helm              # Helm's own containers are left out of the breakdown
+      STORAGE_SCAN_HOURS: ${STORAGE_SCAN_HOURS:-6}
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH, DAC_OVERRIDE]   # read any file; write its one file into /data
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - helm-data:/data
+      - type: bind
+        source: /
+        target: /host/root
+        read_only: true
+        bind:
+          propagation: rslave           # sees drives mounted after it starts
+    depends_on: [socket-proxy]
+    networks: [internal]
+
   # Helm never touches the Docker socket directly — only this proxy does, with a
   # minimal allow-list (list/inspect/stats/logs + start/stop/restart/pause).
   socket-proxy:

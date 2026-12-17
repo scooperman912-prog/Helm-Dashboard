@@ -6,7 +6,7 @@ Protected (login required when JARVIS_PASSWORD is set):
   containers  GET  /api/containers               GET  /api/containers/{id}/logs
               POST /api/containers/{id}/{act}    GET  /api/containers/{id}/update-plan
               POST /api/stacks/{project}/{act}
-  host        GET  /api/system  /api/network  /api/storage  /api/backups
+  host        GET  /api/system  /api/network  /api/storage  /api/backups   POST /api/storage/rescan
   alerts      GET  /api/alerts                   POST /api/alerts/{id}/{dismiss|restore}
               POST /api/alerts/{id}/snooze {mode}  POST /api/alerts/clear  POST /api/alerts/mute {muted}
   assistant   POST /api/assistant {messages}
@@ -43,7 +43,7 @@ try:
 except Exception:  # pragma: no cover
     psutil = None
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 app = FastAPI(title="Helm", version=VERSION)
 HERE = os.path.dirname(os.path.abspath(__file__))
 COOKIE_SECURE = os.environ.get("JARVIS_COOKIE_SECURE", "0") == "1"
@@ -73,20 +73,71 @@ def _drives():
     return ds
 
 
+USAGE_PATH = os.path.join(os.environ.get("JARVIS_DATA", "/data"), "storage_usage.json")
+
+
+def _mount_sources():
+    """mount point -> source device, from /proc/self/mountinfo (e.g. /host/srv-media -> /dev/md1)."""
+    out = {}
+    try:
+        with open("/proc/self/mountinfo") as f:
+            for line in f:
+                a, b = line.split(" - ", 1)
+                out[a.split()[4]] = b.split()[1]
+    except Exception:
+        pass
+    return out
+
+
+def _usage():
+    try:
+        with open(USAGE_PATH) as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
 def storage_data():
+    """One entry per filesystem: drives that are bind mounts of the same disk are merged,
+    so a shared pool shows once with its real total instead of once per folder."""
     drives = _drives()
     if psutil is not None and drives:
-        out = []
+        srcs = _mount_sources()
+        groups = {}
         for name, path in drives:
             try:
+                dev = os.stat(path).st_dev
                 u = psutil.disk_usage(path)
-                out.append({"name": name, "mount": settings.show_path(path), "used": round(u.used / 1e9),
-                            "total": round(u.total / 1e9), "pct": round(u.percent)})
             except Exception:
                 continue
-        if out:
-            return {"demo": False, "drives": out}
-    return {"demo": True, "drives": DEMO_DRIVES}
+            g = groups.setdefault(dev, {"names": [], "mounts": [], "u": u, "src": ""})
+            g["src"] = g["src"] or srcs.get(path, "")
+            g["names"].append(name)
+            g["mounts"].append(settings.show_path(path))
+        if groups:
+            usage = _usage() or {}
+            fs = usage.get("filesystems") or {}
+            out = []
+            for dev, g in groups.items():
+                u = g["u"]
+                if len(g["names"]) == 1:
+                    name = g["names"][0]
+                else:
+                    dname = os.path.basename(g["src"]) if g["src"].startswith("/dev/") else ""
+                    name = f"Storage ({dname})" if dname else " · ".join(g["names"])
+                d = {"name": name, "mount": ", ".join(g["mounts"]), "mounts": g["mounts"],
+                     "used": round(u.used / 1e9), "total": round(u.total / 1e9), "pct": round(u.percent)}
+                items = fs.get(str(dev))
+                if items is not None:
+                    d["apps"] = [{"label": i.get("label") or ", ".join(i.get("apps") or []),
+                                  "apps": i.get("apps") or [], "paths": i.get("paths") or [],
+                                  "gb": round(i["bytes"] / 1e9, 1)} for i in items]
+                out.append(d)
+            out.sort(key=lambda d: -d["total"])
+            return {"demo": False, "drives": out,
+                    "usage": {"generated": usage.get("generated"), "scanning": bool(usage.get("scanning")),
+                              "error": usage.get("error"), "available": bool(usage)}}
+    return {"demo": True, "drives": DEMO_DRIVES, "usage": {"available": False}}
 
 
 def backups_data():
@@ -331,6 +382,15 @@ def network():
 @app.get("/api/storage", dependencies=[Depends(require_auth)])
 def storage():
     return storage_data()
+
+
+@app.post("/api/storage/rescan", dependencies=[Depends(require_auth)])
+def storage_rescan():
+    try:
+        open(os.path.join(os.environ.get("JARVIS_DATA", "/data"), "storage_rescan"), "w").close()
+        return {"ok": True}
+    except Exception as e:
+        return _err(e, 500)
 
 
 @app.get("/api/backups", dependencies=[Depends(require_auth)])

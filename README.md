@@ -14,7 +14,7 @@ Helm runs as one small container (FastAPI + a plain-JS page). It talks to Docker
 - **Needs attention.** Drives filling up, available updates, crashed, unhealthy or paused containers, and overdue or failed backups.
   - Dismiss an alert (it comes back if it gets worse), silence it for 1 hour or 1 day, until it changes, or for good.
   - Clear all, restore silenced alerts, or mute everything. Optional phone pushes via [ntfy](https://ntfy.sh).
-- **Storage.** Per-drive usage bars, plus backup status if your backup script writes a status file.
+- **Storage.** One usage bar per disk (folders on the same disk are merged), a per-app breakdown of what is using the space (measured in the background by the small `helm-sizer` container every 6 h, or on demand with Rescan), plus backup status if your backup script writes a status file.
 - **Network.** Live throughput on the host's main interface, Tailscale status (online, exit node, routes, peers), and AdGuard Home stats.
 - **Files.** Browse, rename, move, delete and create folders, limited to the folders you allow.
 - **Safe updates.** Update detection via [What's Up Docker](https://github.com/fmartinou/whats-up-docker). Helm writes a copy-paste plan that dumps the stack's databases first, then pulls and restarts.
