@@ -438,20 +438,21 @@ function renderSystem(){
 /* ============================================================== storage == */
 function renderStorage(){
   const D=S.drives||[],U=S.usage||{};let used=0,total=0;
+  const nice=l=>l.split(", ").map(x=>x.charAt(0).toUpperCase()+x.slice(1)).join(", ");
   const appRows=d=>{
     if(!d.apps)return"";
-    const rows=d.apps.filter(a=>a.gb>=0.1),top=rows.slice(0,6),rest=rows.slice(6);
+    const rows=d.apps.filter(a=>a.gb>=0.1);
     const claimed=rows.reduce((a,r)=>a+r.gb,0),other=Math.max(d.used-claimed,0);
-    const restGb=rest.reduce((a,r)=>a+r.gb,0);
-    const line=(lab,gb,title,muted)=>`<div style="display:flex;flex-direction:column;gap:3px"><div class="between" style="gap:8px;flex-wrap:nowrap;font-size:12.5px"><span class="ell${muted?" muted":""}" title="${esc(title||"")}">${esc(lab)}</span><span class="num muted" style="white-space:nowrap">${gb<10?gb.toFixed(1)+" GB":gbs(gb)}</span></div><div class="track thin"><i style="width:${d.total?Math.max(gb/d.total*100,.4):0}%;opacity:${muted?.35:.7}"></i></div></div>`;
-    return `<div style="display:flex;flex-direction:column;gap:8px;padding-left:10px;border-left:2px solid var(--line);margin-top:2px">`+
-      top.map(r=>line(r.label,r.gb,r.paths.join(", "))).join("")+
-      (rest.length?line(`${rest.length} more app${rest.length>1?"s":""}`,restGb,rest.map(r=>r.label).join(", "),true):"")+
-      (other>=1?line("Other files",other,"Not written by any container (or written by a stopped/removed one)",true):"")+`</div>`;
+    const all=rows.map(r=>({lab:nice(r.label),gb:r.gb,title:r.paths.join(", ")}));
+    if(other>=1)all.push({lab:"Other files",gb:other,title:"Not written by any container (or by a stopped/removed one)",muted:true});
+    const open=!!(S.storOpen||{})[d.name],shown=open?all:all.slice(0,3),hidden=all.length-shown.length;
+    const line=r=>`<div style="display:flex;flex-direction:column;gap:3px"><div class="between" style="gap:8px;flex-wrap:nowrap;font-size:12.5px"><span class="ell${r.muted?" muted":""}" title="${esc(r.title)}">${esc(r.lab)}</span><span class="num muted" style="white-space:nowrap">${r.gb<10?r.gb.toFixed(1)+" GB":gbs(r.gb)}</span></div><div class="track thin"><i style="width:${d.total?Math.max(r.gb/d.total*100,.4):0}%;opacity:${r.muted?.35:.7}"></i></div></div>`;
+    const tog=all.length>3?`<button data-act="storeToggle" data-d="${esc(d.name)}" aria-expanded="${open}" style="align-self:flex-start;background:none;border:0;padding:2px 0;font:inherit;font-size:12px;color:var(--accent);cursor:pointer">${open?"Show less":`Show ${hidden} more`}</button>`:"";
+    return `<div style="display:flex;flex-direction:column;gap:8px;padding-left:10px;border-left:2px solid var(--line);margin-top:2px">${shown.map(line).join("")}${tog}</div>`;
   };
   $("drives").innerHTML=D.map(d=>{used+=d.used;total+=d.total;const cls=d.pct>=92?"crit":d.pct>=80?"warn":"";
     const col=cls==="crit"?"var(--bad)":cls==="warn"?"var(--warn)":"var(--muted)";
-    return `<div style="display:flex;flex-direction:column;gap:6px"><div class="between" style="align-items:baseline;gap:8px;flex-wrap:nowrap"><span style="font-size:13.5px;font-weight:500" class="ell" title="${esc(d.mount)}">${esc(d.name)} <span class="num muted" style="font-weight:400;font-size:12px">${esc(d.mount)}</span></span><span class="num" style="font-size:12.5px;color:${col};white-space:nowrap">${gbs(d.used)} / ${gbs(d.total)} · ${d.pct}%</span></div><div class="track"><i class="${cls}" style="width:${d.pct}%"></i></div>${appRows(d)}</div>`;}).join("")||'<div class="muted">No drives configured (set DRIVES).</div>';
+    return `<div style="display:flex;flex-direction:column;gap:6px"><div class="between" style="align-items:baseline;gap:8px;flex-wrap:nowrap"><span style="font-size:13.5px;font-weight:500" class="ell" title="${esc(d.mount)}">${esc(d.name)}${(d.mounts||[]).length>1?"":` <span class="num muted" style="font-weight:400;font-size:12px">${esc(d.mount)}</span>`}</span><span class="num" style="font-size:12.5px;color:${col};white-space:nowrap">${gbs(d.used)} / ${gbs(d.total)} · ${d.pct}%</span></div><div class="track"><i class="${cls}" style="width:${d.pct}%"></i></div>${appRows(d)}</div>`;}).join("")||'<div class="muted">No drives configured (set DRIVES).</div>';
   let us="";
   if(U.scanning)us="Measuring app sizes…";
   else if(U.generated)us=`App sizes measured ${ago(U.generated)}`+(U.error?" · last scan failed":"");
@@ -786,6 +787,7 @@ document.addEventListener("click",e=>{
     case "plan":showPlan(b.dataset.id);break;
     case "copy":copyText($(b.dataset.target).textContent);break;
     case "backup":showBackupCmd();break;
+    case "storeToggle":S.storOpen=S.storOpen||{};S.storOpen[b.dataset.d]=!S.storOpen[b.dataset.d];renderStorage();break;
     case "rescan":jpost("/api/storage/rescan").then(()=>{toast("Rescan started — takes a few minutes");S.usage={...(S.usage||{}),scanning:true};renderStorage();});break;
     case "unmute":alertPost("/api/alerts/mute",{muted:false});break;
     case "alertAction":runAlertAction(b.dataset.aid);break;

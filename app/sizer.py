@@ -11,6 +11,8 @@ How it attributes space:
   * Every container's writable bind mounts / volumes are measured with `du`.
   * Read-only mounts are ignored (reading data doesn't "take up" space), as is
     Helm itself, "/", top-level folders like /srv or /mnt, and system paths.
+  * Containers are named by their compose project (immich_server +
+    immich_machine_learning -> "immich"); standalone ones by container name.
   * A folder written by several apps (e.g. a media library shared by Jellyfin,
     Sonarr and Radarr) is shown once, listing all of them.
   * Nested folders are counted once: a parent's size excludes its children.
@@ -83,7 +85,7 @@ def owners(cs):
                 continue
             src = (m.get("Source") or "").rstrip("/")
             if usable(src):
-                own.setdefault(src, set()).add(c["name"])
+                own.setdefault(src, set()).add(c["project"] or c["name"])
     return own
 
 
